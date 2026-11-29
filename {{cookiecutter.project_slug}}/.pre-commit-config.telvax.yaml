@@ -1,0 +1,14 @@
+repos:
+  - repo: local
+    hooks:
+      - id: telvax-fmt
+        name: telvax fmt --check
+        entry: telvax fmt --check
+        language: system
+        files: \.tvx$
+      - id: telvax-check
+        name: telvax check
+        entry: telvax check src/main.tvx
+        language: system
+        pass_filenames: false
+        files: \.tvx$

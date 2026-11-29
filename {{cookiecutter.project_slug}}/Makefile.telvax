@@ -1,0 +1,77 @@
+.PHONY: install run dev test coverage lint format typecheck docker-build docker-test docker-run compose-config clean
+{%- if cookiecutter.platform_mode == 'tenant' %}
+.PHONY: compose-up compose-down jenkins-login jenkins-build jenkins-status deploy-request logs undeploy
+{%- endif %}
+
+IMAGE := {{ cookiecutter.project_slug }}
+APP_PORT := {{ cookiecutter.app_port }}
+APP_VERSION ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo 0.0.0-dev)
+
+# telvax e tvpm: https://github.com/telvax/telvax (scripts/install.sh).
+install:
+	tvpm install
+
+run:
+	APP_VERSION=$(APP_VERSION) telvax serve src/main.tvx --host 0.0.0.0 --port $(APP_PORT)
+
+dev:
+	telvax serve src/main.tvx --host 0.0.0.0 --port $(APP_PORT) --watch
+
+test:
+	telvax test src
+
+coverage:
+	telvax test src --coverage --fail-under 90
+
+lint:
+	telvax lint src/main.tvx --deny-warnings
+	telvax fmt --check src
+
+format:
+	telvax fmt src
+
+typecheck:
+	telvax check src/main.tvx
+
+docker-test:
+	docker build -f docker/Dockerfile --target test .
+
+docker-build:
+	docker build -f docker/Dockerfile --target runtime --build-arg APP_VERSION=$(APP_VERSION) -t $(IMAGE) .
+
+docker-run:
+	docker run --rm -p $(APP_PORT):$(APP_PORT) $(IMAGE)
+
+compose-config:
+	docker compose config -q
+
+clean:
+	rm -rf .tvpm
+{%- if cookiecutter.platform_mode == 'tenant' %}
+
+# --- Rodar local com o compose de desenvolvimento ---------------------------------
+compose-up:
+	docker compose up -d --build
+
+compose-down:
+	docker compose down
+
+# --- Jenkins da plataforma (tenant {{ cookiecutter.tenant }}; ver scripts/platform.sh) -----------
+jenkins-login:
+	@scripts/platform.sh login
+
+jenkins-build:
+	@scripts/platform.sh build
+
+jenkins-status:
+	@scripts/platform.sh status
+
+deploy-request:
+	@TAG=$(TAG) scripts/platform.sh deploy-request
+
+logs:
+	@LINES=$(LINES) scripts/platform.sh logs
+
+undeploy:
+	@scripts/platform.sh undeploy
+{%- endif %}

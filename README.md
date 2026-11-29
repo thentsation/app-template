@@ -88,16 +88,30 @@ O repo precisa estar na organização (a organization folder do Jenkins descobre
 |---|---|---|
 | `platform_mode` | `platform` | `platform` ou `tenant` |
 | `tenant` | | obrigatório no modo `tenant` |
+| `language` | `python` | `python` (FastAPI) ou `telvax` ([Telvax](https://github.com/telvax/telvax)) |
 | `project_name` / `project_slug` | `Minha Aplicacao` / derivado | no modo tenant o slug tem até 31 caracteres |
 | `domain` / `subdomain` | `137-131-175-7.sslip.io` / slug | host público no modo platform |
 | `app_port` | `8000` | |
 | `health_path` | `/health` | |
 | `health_expects_version` | `yes` | o health devolve a versão (SHA do build) |
-| `healthcheck_tool` | `python` | `python`, `curl` ou `wget` (healthcheck do compose) |
+| `healthcheck_tool` | `python` | `python`, `curl` ou `wget` (healthcheck do compose); no `telvax` não se aplica: a imagem é distroless e o próprio binário faz o healthcheck |
+| `telvax_version` | `0.48.2` | a imagem `ghcr.io/telvax/telvax` que compila o serviço (só no `telvax`) |
 | `deploy_branch` | `main` | |
 | `jenkins_url` | `https://jenkins.137-131-175-7.sslip.io` | usado pelo CLI do modo tenant |
 
 O contrato completo (Dockerfile, compose, health) está em `docs/ARCHITECTURE.md` do devops-platform.
+
+### Telvax
+
+Com `language=telvax` o projeto tem o mesmo contrato e o mesmo `Jenkinsfile`: stages `test` e `runtime`, `ARG
+APP_VERSION`, `HEALTHCHECK` e o health com a versão do build. Muda o que está dentro:
+* `src/main.tvx` (a API: `<health_path>` e `/`) e `src/main_test.tvx`, com `telvax.toml`;
+* o stage `test` roda `telvax fmt --check`, `telvax lint --deny-warnings` e `telvax test --coverage --fail-under 90`;
+* o `runtime` é um binário só (`telvax build --serve`) numa imagem distroless, que responde ao próprio healthcheck
+  (`/service --healthcheck <health_path>`), tanto no `HEALTHCHECK` quanto no compose;
+* o `pip-audit` do pipeline se pula sozinho (não há lockfile Python) e o Trivy roda na imagem como sempre.
+
+`health_path` não pode ser `/healthz`, `/metrics`, `/docs` nem `/openapi.json`, que o servidor do Telvax já responde.
 
 ## Testes do template
 

@@ -28,7 +28,9 @@ services:
       - path: ${APP_ENV_FILE:-.env}
         required: false
     healthcheck:
-{%- if cookiecutter.healthcheck_tool == 'python' %}
+{%- if cookiecutter.language == 'telvax' %}
+      test: ['CMD', '/service', '--healthcheck', '{{ cookiecutter.health_path }}']
+{%- elif cookiecutter.healthcheck_tool == 'python' %}
       test:
         - CMD
         - python

@@ -1,0 +1,6 @@
+[package]
+name = "{{ cookiecutter.project_slug | replace('-', '_') }}"
+version = "0.1.0"
+edition = "2026"
+description = "{{ cookiecutter.description }}"
+entry = "src/main.tvx"

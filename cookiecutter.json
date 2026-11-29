@@ -4,6 +4,10 @@
     "tenant"
   ],
   "tenant": "",
+  "language": [
+    "python",
+    "telvax"
+  ],
   "project_name": "Minha Aplicacao",
   "project_slug": "{{ cookiecutter.project_name | slugify }}",
   "description": "API FastAPI publicada atras do Traefik com deploy pelo Jenkins",
@@ -28,6 +32,7 @@
   "registry_namespace": "grun5vjqis7z",
   "proxy_network": "proxy",
   "python_version": "3.14",
+  "telvax_version": "0.48.2",
   "jenkins_url": "https://jenkins.137-131-175-7.sslip.io",
   "__prompts__": {
     "platform_mode": "Modo: platform (repos da organizacao) ou tenant (projeto de terceiro)",
@@ -41,6 +46,8 @@
     "health_expects_version": "O healthcheck devolve a versao?",
     "healthcheck_tool": "Ferramenta do healthcheck no compose",
     "deploy_branch": "Branch que faz deploy",
-    "jenkins_url": "URL do Jenkins da plataforma"
+    "jenkins_url": "URL do Jenkins da plataforma",
+    "language": "Linguagem da API: python (FastAPI) ou telvax",
+    "telvax_version": "Versão do Telvax (imagem ghcr.io/telvax/telvax; só para telvax)"
   }
 }

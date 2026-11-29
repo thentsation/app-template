@@ -4,12 +4,34 @@ Falha com exit 1 se faltar arquivo, se sobrar marcacao do Jinja ou se algum
 YAML/TOML nao for parseavel.
 """
 
+import shutil
 import sys
 from pathlib import Path
 
 MODE = '{{ cookiecutter.platform_mode }}'
+LANGUAGE = '{{ cookiecutter.language }}'
 
-EXPECTED_FILES = [
+# Os arquivos de cada linguagem; os da outra sao removidos depois da geracao.
+PYTHON_ONLY = [
+    'config',
+    'pyproject.toml',
+    'pytest.ini',
+    'src/__init__.py',
+    'src/config.py',
+    'src/main.py',
+    'src/models.py',
+    'src/routes',
+    'tests',
+]
+TELVAX_ONLY = ['telvax.toml', 'src/main.tvx', 'src/main_test.tvx']
+# Variantes do Telvax que tomam o lugar do arquivo do Python.
+TELVAX_VARIANTS = {
+    'docker/Dockerfile.telvax': 'docker/Dockerfile',
+    'Makefile.telvax': 'Makefile',
+    '.pre-commit-config.telvax.yaml': '.pre-commit-config.yaml',
+}
+
+COMMON_FILES = [
     '.dockerignore',
     '.env.example',
     '.gitignore',
@@ -19,14 +41,16 @@ EXPECTED_FILES = [
     'Makefile',
     'README.md',
     'README.pt-br.md',
+    'docker-compose.yml',
+    'docker/Dockerfile',
+    'renovate.json',
+]
+PYTHON_FILES = [
     'config/requirements-dev.txt',
     'config/requirements.lock',
     'config/requirements.txt',
-    'docker-compose.yml',
-    'docker/Dockerfile',
     'pyproject.toml',
     'pytest.ini',
-    'renovate.json',
     'src/__init__.py',
     'src/config.py',
     'src/main.py',
@@ -37,6 +61,8 @@ EXPECTED_FILES = [
     'tests/test_config.py',
     'tests/test_main.py',
 ]
+TELVAX_FILES = ['telvax.toml', 'src/main.tvx', 'src/main_test.tvx']
+EXPECTED_FILES = COMMON_FILES + (TELVAX_FILES if LANGUAGE == 'telvax' else PYTHON_FILES)
 
 # Nenhum arquivo gerado pode ter marcacao do Jinja sobrando.
 SKIP_RENDER_CHECK: set[str] = set()
@@ -83,11 +109,30 @@ def check_parseable(root: Path) -> list[str]:
     except ImportError:
         print('aviso: tomllib indisponivel, pyproject.toml nao validado', file=sys.stderr)
     else:
+        toml_file = 'telvax.toml' if LANGUAGE == 'telvax' else 'pyproject.toml'
         try:
-            tomllib.loads((root / 'pyproject.toml').read_text(encoding='utf-8'))
+            tomllib.loads((root / toml_file).read_text(encoding='utf-8'))
         except (OSError, tomllib.TOMLDecodeError) as exc:
-            errors.append(f'pyproject.toml invalido: {exc}')
+            errors.append(f'{toml_file} invalido: {exc}')
     return errors
+
+
+def remove(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink(missing_ok=True)
+
+
+def apply_language(root: Path) -> None:
+    if LANGUAGE == 'telvax':
+        for name in PYTHON_ONLY:
+            remove(root / name)
+        for variant, target in TELVAX_VARIANTS.items():
+            (root / variant).replace(root / target)
+    else:
+        for name in TELVAX_ONLY + list(TELVAX_VARIANTS):
+            remove(root / name)
 
 
 def apply_mode(root: Path) -> None:
@@ -111,6 +156,7 @@ def check_identity(root: Path) -> list[str]:
 
 def main() -> int:
     root = Path.cwd()
+    apply_language(root)
     apply_mode(root)
     expected = EXPECTED_FILES + (['scripts/platform.sh'] if MODE == 'tenant' else [])
     errors = [f'arquivo esperado ausente: {name}' for name in expected if not (root / name).is_file()]
