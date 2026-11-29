@@ -18,9 +18,11 @@ RUN telvax fmt --check src \
     && telvax lint src/main.tvx --deny-warnings \
     && telvax test src --coverage --fail-under 90
 
-# Imagem final: distroless, sem shell; o próprio binário faz o healthcheck.
-FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+# Imagem final: distroless sem OpenSSL (o binário não usa a libssl do sistema, e a do cc-debian12 acumula CVEs que o
+# Trivy do pipeline barra) e sem shell; o próprio binário faz o healthcheck. Só a libgcc_s vem do build.
+FROM gcr.io/distroless/base-nossl-debian12:nonroot AS runtime
 
+COPY --from=build /lib/*-linux-gnu/libgcc_s.so.1 /usr/lib/
 COPY --from=build /out/service /service
 
 ARG APP_VERSION=0.0.0-dev
