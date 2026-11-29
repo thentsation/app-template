@@ -98,7 +98,7 @@ preflight() {
   docker network inspect "${NETWORK}" >/dev/null 2>&1 && fail "rede ${NETWORK} ja existe (outro teste rodando?)"
   docker container inspect "${TRAEFIK}" >/dev/null 2>&1 && fail "container ${TRAEFIK} ja existe"
   local slug
-  for slug in "tpl-default-${SUFFIX}" "tpl-curl-${SUFFIX}" "tpl-wget-${SUFFIX}"; do
+  for slug in "tpl-default-${SUFFIX}" "tpl-curl-${SUFFIX}" "tpl-wget-${SUFFIX}" "tpl-telvax-${SUFFIX}" "tpl-telvax-root-${SUFFIX}"; do
     docker container inspect "${slug}" >/dev/null 2>&1 && fail "container ${slug} ja existe"
   done
 
@@ -323,6 +323,9 @@ expect_generation_failure 'tenant com nome invalido' 'tenant invalido' platform_
 expect_generation_failure 'tenant no modo platform' 'tenant so faz sentido' tenant=amigo
 expect_generation_failure 'slug longo no modo tenant' 'project_slug invalido no modo tenant' \
   platform_mode=tenant tenant=amigo project_slug=um-slug-bem-comprido-demais-para-tenant
+expect_generation_failure 'language desconhecida' 'choice variable' language=go
+expect_generation_failure 'telvax com health_path do proprio servidor' 'servidor do Telvax' language=telvax health_path=/healthz
+expect_generation_failure 'telvax_version invalida' 'telvax_version invalida' language=telvax telvax_version=latest
 [[ -z "$(find "${WORKDIR}" -mindepth 1 -maxdepth 1 ! -name neg.log)" ]] || fail 'geracao rejeitada deixou arquivos para tras'
 
 log 'slug derivado do project_name'
@@ -362,6 +365,19 @@ http_check "[tpl-curl-${SUFFIX}] / com APP_NAME do .env" "name=Nome via env ${SU
 # 3) wget, healthcheck na raiz e legado sem versao no contrato
 run_case "tpl-wget-${SUFFIX}" 8000 / "tpl-wget-${SUFFIX}.${DEFAULT_DOMAIN}" no \
   healthcheck_tool=wget health_path=/ health_expects_version=no
+
+# 4) Telvax: o mesmo contrato (stages test e runtime, APP_VERSION, HEALTHCHECK) com o binario do servico
+run_case "tpl-telvax-${SUFFIX}" 8000 /health "tpl-telvax-${SUFFIX}.${DEFAULT_DOMAIN}" yes language=telvax
+tdir_tvx="${WORKDIR}/tpl-telvax-${SUFFIX}"
+[[ -f "${tdir_tvx}/telvax.toml" && -f "${tdir_tvx}/src/main.tvx" ]] || fail 'projeto telvax sem telvax.toml/src/main.tvx'
+[[ ! -e "${tdir_tvx}/pyproject.toml" && ! -e "${tdir_tvx}/config" && ! -e "${tdir_tvx}/tests" ]] || fail 'projeto telvax com arquivos do python'
+grep -q "^@Library('platform') _$" "${tdir_tvx}/Jenkinsfile" || fail 'Jenkinsfile do telvax sem @Library platform'
+[[ ! -e "${WORKDIR}/tpl-default-${SUFFIX}/telvax.toml" ]] || fail 'projeto python com telvax.toml'
+echo 'ok: projeto telvax sem arquivos do python, e o python sem os do telvax'
+
+# 5) Telvax com o healthcheck na raiz e legado sem versao no contrato
+run_case "tpl-telvax-root-${SUFFIX}" 8000 / "tpl-telvax-root-${SUFFIX}.${DEFAULT_DOMAIN}" no \
+  language=telvax health_path=/ health_expects_version=no
 
 log 'Jenkinsfile e renovate.json do modo platform'
 jf="${WORKDIR}/tpl-default-${SUFFIX}/Jenkinsfile"
@@ -404,3 +420,12 @@ if docker build --target test -q -f "${broken}/docker/Dockerfile" "${broken}" >/
   fail 'build --target test passou com teste quebrado'
 fi
 echo 'ok: build do stage test falhou como esperado'
+
+log 'stage test do telvax precisa falhar quando um teste falha'
+broken_tvx="${WORKDIR}/broken-telvax"
+cp -r "${WORKDIR}/tpl-telvax-${SUFFIX}" "${broken_tvx}"
+printf '\nfn test_quebrado():\n    assert_eq(1, 2)\n' >>"${broken_tvx}/src/main_test.tvx"
+if docker build --target test -q -f "${broken_tvx}/docker/Dockerfile" "${broken_tvx}" >/dev/null 2>&1; then
+  fail 'build --target test do telvax passou com teste quebrado'
+fi
+echo 'ok: build do stage test do telvax falhou como esperado'

@@ -1,0 +1,38 @@
+# Contrato (docs/ARCHITECTURE.md): stages `test` e `runtime`, ARG APP_VERSION e HEALTHCHECK.
+ARG TELVAX_IMAGE=ghcr.io/telvax/telvax:{{ cookiecutter.telvax_version }}
+
+# O serviço num binário só (`telvax build --serve`).
+FROM ${TELVAX_IMAGE} AS build
+
+WORKDIR /app
+
+COPY telvax.toml ./
+COPY src ./src
+
+RUN telvax check src/main.tvx && mkdir -p /out && telvax build --serve src/main.tvx -o /out/service
+
+# Formatação, lint e testes. Qualquer falha derruba o build.
+FROM build AS test
+
+RUN telvax fmt --check src \
+    && telvax lint src/main.tvx --deny-warnings \
+    && telvax test src --coverage --fail-under 90
+
+# Imagem final: distroless, sem shell; o próprio binário faz o healthcheck.
+FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+
+COPY --from=build /out/service /service
+
+ARG APP_VERSION=0.0.0-dev
+ENV APP_VERSION=${APP_VERSION} \
+    PORT={{ cookiecutter.app_port }}
+
+EXPOSE {{ cookiecutter.app_port }}
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+    CMD ["/service", "--healthcheck", "{{ cookiecutter.health_path }}"]
+
+# `nonroot` como número, para o Kubernetes conferir `runAsNonRoot`.
+USER 65532:65532
+
+ENTRYPOINT ["/service"]

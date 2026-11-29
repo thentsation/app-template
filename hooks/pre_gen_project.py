@@ -11,6 +11,8 @@ LABEL_RE = re.compile(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$')
 HEALTH_PATH_RE = re.compile(r'^/[A-Za-z0-9._~/-]*$')
 BRANCH_RE = re.compile(r'^[A-Za-z0-9._/-]+$')
 PYTHON_RE = re.compile(r'^3\.[0-9]+$')
+TELVAX_VERSION_RE = re.compile(r'^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$')
+TELVAX_RESERVED_PATHS = ('/healthz', '/metrics', '/docs', '/openapi.json')
 
 TENANT_RE = re.compile(r'^[a-z][a-z0-9]{1,9}$')
 TENANT_SLUG_RE = re.compile(r'^[a-z][a-z0-9-]{1,30}$')
@@ -18,6 +20,8 @@ TENANT_SLUG_RE = re.compile(r'^[a-z][a-z0-9-]{1,30}$')
 values = {
     'platform_mode': r"""{{ cookiecutter.platform_mode }}""",
     'tenant': r"""{{ cookiecutter.tenant }}""",
+    'language': r"""{{ cookiecutter.language }}""",
+    'telvax_version': r"""{{ cookiecutter.telvax_version }}""",
     'jenkins_url': r"""{{ cookiecutter.jenkins_url }}""",
     'project_name': r"""{{ cookiecutter.project_name }}""",
     'project_slug': r"""{{ cookiecutter.project_slug }}""",
@@ -105,6 +109,16 @@ def validate(v: dict[str, str]) -> list[str]:
             errors.append(f'project_slug invalido no modo tenant: {v["project_slug"]!r} (ate 31 caracteres)')
     elif v['tenant']:
         errors.append('tenant so faz sentido com platform_mode=tenant')
+    if v['language'] not in ('python', 'telvax'):
+        errors.append('language deve ser python ou telvax')
+    if v['language'] == 'telvax':
+        if not TELVAX_VERSION_RE.match(v['telvax_version']):
+            errors.append(f'telvax_version invalida: {v["telvax_version"]!r} (ex.: 1.0.0)')
+        # O servidor do Telvax ja responde nesses caminhos.
+        if v['health_path'] in TELVAX_RESERVED_PATHS:
+            errors.append(
+                f'health_path {v["health_path"]!r} e do proprio servidor do Telvax; use outro (ex.: /health)'
+            )
 
     return errors
 

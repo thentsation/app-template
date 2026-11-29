@@ -17,13 +17,38 @@
 - Repository: `https://github.com/{{ cookiecutter.github_org }}/{{ cookiecutter.project_slug }}`
 
 ## Stack
+{%- if cookiecutter.language == 'telvax' %}
+
+- [Telvax](https://github.com/telvax/telvax) {{ cookiecutter.telvax_version }}: the API with `@endpoint`, served by one binary (`telvax build --serve`)
+- `telvax test` (minimum coverage 90%), `telvax lint`, `telvax fmt`, `telvax check`
+- Docker (multi-stage: `build`, `test`, `runtime`, distroless) and Docker Compose
+- Jenkins (CI/CD) and Traefik (reverse proxy with TLS)
+{%- else %}
 
 - Python {{ cookiecutter.python_version }}, FastAPI, Uvicorn, pydantic-settings
 - pytest + pytest-cov (minimum coverage 90%), ruff, mypy
 - Docker (multi-stage: `deps`, `test`, `runtime`) and Docker Compose
 - Jenkins (CI/CD) and Traefik (reverse proxy with TLS)
+{%- endif %}
 
 ## Running locally
+{%- if cookiecutter.language == 'telvax' %}
+
+Install `telvax` and `tvpm` (`curl -fsSL https://raw.githubusercontent.com/telvax/telvax/main/scripts/install.sh | sh`), then:
+
+```bash
+make install          # the dependencies of telvax.toml (none yet)
+cp .env.example .env  # optional
+make dev              # http://localhost:{{ cookiecutter.app_port }}, reloads when a file changes
+```
+
+With Docker:
+
+```bash
+make docker-build     # runtime image tagged {{ cookiecutter.project_slug }}
+make docker-run       # http://localhost:{{ cookiecutter.app_port }}
+```
+{%- else %}
 
 ```bash
 make install          # .venv with the locked dependencies + dev tools
@@ -37,8 +62,18 @@ With Docker:
 make docker-build     # runtime image tagged {{ cookiecutter.project_slug }}
 make docker-run       # http://localhost:{{ cookiecutter.app_port }}
 ```
+{%- endif %}
 
 ## Tests
+{%- if cookiecutter.language == 'telvax' %}
+
+```bash
+make lint typecheck coverage   # telvax lint and fmt, telvax check, telvax test (fails below 90%)
+make docker-test               # the same checks inside the `test` stage
+```
+
+The `test` stage of `docker/Dockerfile` runs `telvax fmt --check`, `telvax lint --deny-warnings` and `telvax test --coverage --fail-under 90`; if any of them fails, the build fails.
+{%- else %}
 
 ```bash
 make lint typecheck coverage   # ruff, mypy and pytest (fails below 90%)
@@ -46,6 +81,7 @@ make docker-test               # the same checks inside the `test` stage
 ```
 
 The `test` stage of `docker/Dockerfile` runs `ruff check`, `ruff format --check`, `mypy` and `pytest --cov-fail-under=90`; if any of them fails, the build fails.
+{%- endif %}
 
 ## Environment variables
 
@@ -53,7 +89,9 @@ The `test` stage of `docker/Dockerfile` runs `ruff check`, `ruff format --check`
 |---|---|---|
 | `APP_NAME` | `{{ cookiecutter.project_name }}` | Name shown in `/` and in the OpenAPI docs |
 | `APP_VERSION` | `0.0.0-dev` | Set at build time (`--build-arg APP_VERSION=<short sha>`) |
+{%- if cookiecutter.language != 'telvax' %}
 | `DOCS_ENABLED` | `true` | Enables `/docs` and `/openapi.json` |
+{%- endif %}
 
 - Do not set `APP_VERSION` in `.env` (or in `/opt/apps/{{ cookiecutter.project_slug }}/.env`): it overrides the version baked into the image and the Jenkins validation fails and rolls back.
 
@@ -67,7 +105,7 @@ Compose-only variables (all optional, `docker compose config -q` works without t
 
 ## Deploy (Jenkins + Traefik)
 
-The `Jenkinsfile` only calls the platform's standard pipeline (`appPipeline`, Shared Library `platform`). Every branch and PR runs: contract validation, `docker build --check`, `docker build --target test` (ruff, mypy, pytest with at least 90% coverage), `pip-audit` on `config/requirements.lock` and Trivy (CRITICAL/HIGH) on the runtime image.
+The `Jenkinsfile` only calls the platform's standard pipeline (`appPipeline`, Shared Library `platform`). Every branch and PR runs: contract validation, `docker build --check`, `docker build --target test` ({% if cookiecutter.language == 'telvax' %}telvax fmt, lint and test with at least 90% coverage){% else %}ruff, mypy, pytest with at least 90% coverage), `pip-audit` on `config/requirements.lock`{% endif %} and Trivy (CRITICAL/HIGH) on the runtime image.
 
 {% if cookiecutter.platform_mode == 'tenant' -%}
 This project belongs to a **tenant** (`{{ cookiecutter.tenant }}`): builds run on an isolated tenant agent with no access to the server. On `{{ cookiecutter.deploy_branch }}`, after CI, the pipeline builds `--target runtime`, runs a smoke test and pushes the image to the tenant registry, tagged with the commit.
@@ -102,12 +140,33 @@ The container does not publish ports. Traefik reaches it through the `{{ cookiec
 {%- endif %}
 
 ## Healthcheck
+{%- if cookiecutter.language == 'telvax' %}
+
+- Image: `HEALTHCHECK` with the service itself, `/service --healthcheck {{ cookiecutter.health_path }}` (the image is distroless: no shell, curl or Python).
+- Compose: the same command (interval 15s, timeout 5s, 3 retries, start period 20s); `healthcheck_tool` does not apply.
+- Check it: `docker ps --filter name=^{{ cookiecutter.project_slug }}$` (STATUS `(healthy)`)
+{%- else %}
 
 - Image: `HEALTHCHECK` with Python/urllib on `http://127.0.0.1:{{ cookiecutter.app_port }}{{ cookiecutter.health_path }}`.
 - Compose: `{{ cookiecutter.healthcheck_tool }}` on the same URL (interval 15s, timeout 5s, 3 retries, start period 20s).
 - Check it: `docker ps --filter name=^{{ cookiecutter.project_slug }}$` (STATUS `(healthy)`)
+{%- endif %}
 
 ## Project structure
+{%- if cookiecutter.language == 'telvax' %}
+
+```
+{{ cookiecutter.project_slug }}/
+├── docker/Dockerfile          # stages build, test and runtime
+├── src/
+│   ├── main.tvx               # the API: / and {{ cookiecutter.health_path }}
+│   └── main_test.tvx          # its tests
+├── docker-compose.yml         # service `app` behind Traefik
+├── Jenkinsfile                # CI/CD pipeline
+├── Makefile
+└── telvax.toml                # the package: name, entry, dependencies
+```
+{%- else %}
 
 ```
 {{ cookiecutter.project_slug }}/
@@ -128,3 +187,4 @@ The container does not publish ports. Traefik reaches it through the `{{ cookiec
 ├── pyproject.toml             # ruff, mypy, coverage, semantic-release
 └── pytest.ini
 ```
+{%- endif %}

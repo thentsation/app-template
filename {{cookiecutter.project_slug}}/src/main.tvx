@@ -1,0 +1,39 @@
+# {{ cookiecutter.project_name }}: the API that the platform deploys behind Traefik. The image runs it with
+# `telvax build --serve`, on PORT ({{ cookiecutter.app_port }}); /docs and /openapi.json come with the server.
+
+type HealthResponse:
+    status: Text
+    version: Text
+{%- if cookiecutter.health_path != '/' %}
+
+# Fixed by the template: the same path is in the HEALTHCHECK, in the compose and in the Jenkinsfile.
+let HEALTH_PATH = "{{ cookiecutter.health_path }}"
+
+type RootResponse:
+    name: Text
+    version: Text
+    health: Text
+    docs: Text?
+{%- endif %}
+
+# Set when the image is built (--build-arg APP_VERSION=<sha>).
+fn app_version() -> Text:
+    std.env.get("APP_VERSION").unwrap_or("0.0.0-dev")
+
+{%- if cookiecutter.health_path != '/' %}
+
+fn app_name() -> Text:
+    std.env.get("APP_NAME").unwrap_or("{{ cookiecutter.project_name }}")
+{%- endif %}
+
+# Healthcheck: the state and the version of the build, which the deploy checks.
+@endpoint(GET, "{{ cookiecutter.health_path }}")
+fn health() -> Result[HealthResponse, Text]:
+    Ok(HealthResponse(status: "ok", version: app_version()))
+{%- if cookiecutter.health_path != '/' %}
+
+# Metadata of the API.
+@endpoint(GET, "/")
+fn root() -> Result[RootResponse, Text]:
+    Ok(RootResponse(name: app_name(), version: app_version(), health: HEALTH_PATH, docs: Some("/docs")))
+{%- endif %}

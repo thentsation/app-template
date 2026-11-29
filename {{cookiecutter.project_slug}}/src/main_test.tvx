@@ -1,0 +1,14 @@
+from main import health{% if cookiecutter.health_path != '/' %}, root{% endif %}
+
+fn test_health_answers_ok_and_the_version():
+    let h = health().unwrap()
+    assert_eq(h.status, "ok")
+    assert(not h.version.is_empty())
+{%- if cookiecutter.health_path != '/' %}
+
+fn test_root_names_the_api_and_its_health_path():
+    let r = root().unwrap()
+    assert_eq(r.health, "{{ cookiecutter.health_path }}")
+    assert_eq(r.docs, Some("/docs"))
+    assert(not r.name.is_empty())
+{%- endif %}
